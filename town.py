@@ -1,7 +1,5 @@
 # ============================================================
 # STUDENT IMPLEMENTATION FILE
-# Complete each function below according to its docstring.
-# Do not change the provided function names or parameters.
 # ============================================================
 
 from text import (
@@ -12,114 +10,334 @@ from text import (
 
 from game_utils import Player
 
+from elements import (
+    ELEMENT_POWER,
+    ELEMENT_EFFECTS
+)
+
+
+#######################################################
+# TERMINAL COLORS
+#######################################################
+
+RESET = "\033[0m"
+RED = "\033[91m"
+GREEN = "\033[92m"
+YELLOW = "\033[93m"
+BLUE = "\033[94m"
+PURPLE = "\033[95m"
+CYAN = "\033[96m"
+WHITE = "\033[97m"
+
+ELEMENT_COLORS = {
+    "Fire": RED,
+    "Ice": CYAN,
+    "Lightning": YELLOW,
+    "Wind": GREEN,
+    "Earth": "\033[33m",
+    "Light": WHITE,
+    "Dark": PURPLE,
+    "Almighty": WHITE
+}
+
+AFFINITY_COLORS = {
+    "weak": RED,
+    "normal": WHITE,
+    "resist": GREEN,
+    "null": CYAN,
+    "reflect": PURPLE
+}
+
+
+#######################################################
+# HEALTH BAR
+#######################################################
+
+def display_health_bar(player):
+
+    bar_length = 25
+
+    current_health = max(0, player.health)
+
+    health_ratio = current_health / player.max_health
+
+    filled = min(
+        bar_length,
+        int(health_ratio * bar_length)
+    )
+
+    empty = bar_length - filled
+
+    if health_ratio > 0.5:
+        color = GREEN
+
+    elif health_ratio > 0.25:
+        color = YELLOW
+
+    else:
+        color = RED
+
+    bar = "#" * filled + "-" * empty
+
+    print(
+        f"Health: {color}[{bar}]{RESET} "
+        f"{current_health}/{player.max_health} HP"
+    )
+
+
+#######################################################
+# CHARACTER STATISTICS
+#######################################################
 
 def display_stats(player: Player):
     """
-    Display the player's current statistics and inventory.
+    Display the player's statistics, learned elements,
+    inventory, protective equipment, affinities,
+    and active status ailments.
 
-    The function should display:
-    - current gold
-    - current health
-    - minimum damage
-    - maximum damage
-
-    If at least one item is owned, display an INVENTORY heading
-    followed by only the items whose ownership flags are True.
-    If no items are owned, do not display the INVENTORY heading.
-    Displaying information must not change any player attributes.
-
-    The inventory should display each item the player currently owns:
-    - Weighted Rock
-    - Paper Armor
-    - Sharpened Scissors
-    - Crown of the Three Hands
-
-    After displaying the player's information, pause until the
-    player presses Enter.
-
-    Args:
-        player: The Player object representing the current player.
+    Displaying information does not change player attributes.
     """
 
-    # Display the player's current stats.
-    # HINT: Look at the attributes available in the Player class.
-    print(f"Money:      {player.money}")
-    print(f"Health:     {player.health}")
-    print(f"Min Damage: {player.min_damage}")
-    print(f"Max Damage: {player.max_damage}")
+    print()
+    print(f"{CYAN}{'=' * 55}{RESET}")
+    print(f"{CYAN}{'CHARACTER STATUS'.center(55)}{RESET}")
+    print(f"{CYAN}{'=' * 55}{RESET}")
 
-    # Only display INVENTORY if the player owns at least one item.
-    #
-    # HINT:
-    # Use "or" to check the player's item attributes.
-    if (player.has_weighted_rock or
-        player.has_paper_armor or
-        player.has_sharpened_scissors or
-        player.has_crown):
-        print("\nINVENTORY:")
+    print(f"Name: {player.name}")
 
-        # Check each item separately.
-        # If the player owns it, display its name.
+    # Display gold or debt.
+    if player.money < 0:
 
-        if player.has_weighted_rock:
-            print("- Weighted Rock")
+        print(
+            f"Money: {RED}{player.money} gold{RESET}"
+        )
 
-        if player.has_paper_armor:
-            print("- Paper Armor")
+        print(
+            f"{RED}Outstanding Debt: "
+            f"{abs(player.money)} gold{RESET}"
+        )
 
-        if player.has_sharpened_scissors:
-            print("- Sharpened Scissors")
+    else:
 
-        if player.has_crown:
-            print("- Crown of the Three Hands")
+        print(
+            f"Money: {YELLOW}{player.money} gold{RESET}"
+        )
 
-    # Pause before returning to the town menu.
+    display_health_bar(player)
+
+    print(f"Minimum Damage: {player.min_damage}")
+    print(f"Maximum Damage: {player.max_damage}")
+
+
+    ###################################################
+    # LEARNED ELEMENTS
+    ###################################################
+
+    print()
+    print(f"{PURPLE}LEARNED ELEMENTS{RESET}")
+    print("-" * 55)
+
+    if player.skills:
+
+        for skill in player.skills:
+
+            color = ELEMENT_COLORS.get(skill, WHITE)
+
+            power = ELEMENT_POWER[skill]
+
+            status, chance = ELEMENT_EFFECTS[skill]
+
+            if skill == "Almighty":
+
+                description = "Bypasses all affinities"
+
+            else:
+
+                description = f"{status}: {chance}%"
+
+            print(
+                f"{color}- {skill} "
+                f"| Power: {power} "
+                f"| {description}{RESET}"
+            )
+
+    else:
+
+        print("No elemental skills learned.")
+
+
+    ###################################################
+    # ORIGINAL EQUIPMENT AND INVENTORY
+    ###################################################
+
+    owned_items = []
+
+    if player.has_weighted_rock:
+
+        owned_items.append("Weighted Rock")
+
+    if player.has_paper_armor:
+
+        owned_items.append("Paper Armor")
+
+    if player.has_sharpened_scissors:
+
+        owned_items.append("Sharpened Scissors")
+
+    if player.has_crown:
+
+        owned_items.append("Crown of the Three Hands")
+
+    if owned_items:
+
+        print()
+        print(f"{YELLOW}INVENTORY{RESET}")
+        print("-" * 55)
+
+        for item in owned_items:
+
+            print(f"- {item}")
+
+
+    ###################################################
+    # CONSUMABLE ITEMS
+    ###################################################
+
+    print()
+    print(f"{GREEN}CONSUMABLE ITEMS{RESET}")
+    print("-" * 55)
+
+    has_consumables = False
+
+    for item, quantity in player.items.items():
+
+        if quantity > 0:
+
+            print(f"- {item} x{quantity}")
+
+            has_consumables = True
+
+    if not has_consumables:
+
+        print("No consumable items owned.")
+
+
+    ###################################################
+    # PROTECTIVE EQUIPMENT
+    ###################################################
+
+    print()
+    print(f"{CYAN}PROTECTIVE EQUIPMENT{RESET}")
+    print("-" * 55)
+
+    if player.equipment:
+
+        for equipment in player.equipment:
+
+            print(f"- {equipment}")
+
+    else:
+
+        print("No protective equipment owned.")
+
+
+    ###################################################
+    # ELEMENTAL AFFINITIES
+    ###################################################
+
+    print()
+    print(f"{BLUE}ELEMENTAL AFFINITIES{RESET}")
+    print("-" * 55)
+
+    for element, affinity in player.affinities.items():
+
+        if element == "Almighty":
+            continue
+
+        element_color = ELEMENT_COLORS.get(
+            element,
+            WHITE
+        )
+
+        affinity_color = AFFINITY_COLORS.get(
+            affinity,
+            WHITE
+        )
+
+        print(
+            f"{element_color}{element:<12}{RESET}"
+            f"{affinity_color}"
+            f"{affinity.upper()}{RESET}"
+        )
+
+    print("Almighty    Cannot be defended against")
+
+
+    ###################################################
+    # ACTIVE STATUS AILMENTS
+    ###################################################
+
+    print()
+    print(f"{RED}STATUS AILMENTS{RESET}")
+    print("-" * 55)
+
+    if player.status_effects:
+
+        for status, turns in (
+            player.status_effects.items()
+        ):
+
+            print(
+                f"{RED}- {status} "
+                f"({turns} turn(s) remaining){RESET}"
+            )
+
+    else:
+
+        print(f"{GREEN}No active ailments.{RESET}")
+
+    print()
+    print(f"{CYAN}{'=' * 55}{RESET}")
+
     input("\nPress Enter to continue...")
 
 
+#######################################################
+# MAIN TOWN MENU
+#######################################################
+
 def chose_what_to_do(player: Player) -> str:
     """
-    Display the main town menu and ask the player what they want to do.
-
-    The function should:
-    1. Display the player's current statistics and inventory using
-       display_stats().
-    2. Display the main menu.
-    3. Include the player's name in the main menu message.
-    4. Ask the player to choose an action.
-    5. Validate the player's choice.
-    6. Continue asking until a valid choice is entered.
-    7. Return the valid choice.
-
-    Args:
-        player: The Player object representing the current player.
-
-    Returns:
-        The validated choice as a string:
-        - "1" for shopping
-        - "2" for fighting
-        - "3" for resting
-        - "exit" for quitting
+    Display the player's statistics and the town menu.
+    Validate the player's choice and return it to game.py.
     """
 
-    # First, display the player's stats and inventory.
     display_stats(player)
 
-    # MAIN_SCREEN contains the placeholder:
-    # ~PLAYERNAME~
-    #
-    # Replace it with the player's actual name.
-    #
-    # HINT:
-    # my_string.replace("old text", "new text")
-    main_message = MAIN_SCREEN.replace("~PLAYERNAME~", player.name)
+    print()
+    print(f"{YELLOW}{'=' * 55}{RESET}")
+    print(f"{YELLOW}{'ADVENTURER TOWN'.center(55)}{RESET}")
+    print(f"{YELLOW}{'=' * 55}{RESET}")
 
-    # Display the menu and get the player's choice.
+    print(r"""
+             /\             /\
+            /  \           /  \
+           /____\         /____\
+           | [] |         | [] |
+           |    |   ___   |    |
+           | __ |  |   |  | __ |
+        ___||__||__|___|__||__||___
+    """)
+
+    main_message = MAIN_SCREEN.replace(
+        "~PLAYERNAME~",
+        player.name
+    )
+
     game_state = input(main_message)
 
-    # Validate the player's choice.
     while game_state not in VALID_MAIN_CHOICES:
+
         game_state = input(MAIN_REPEAT_MESSAGE)
 
-    # Return the validated choice to game.py.
     return game_state
