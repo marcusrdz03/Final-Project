@@ -3,6 +3,13 @@ import random
 
 from game_utils import Player, Enemy
 from enemies import create_enemy
+from gamble import double_or_nothing
+from enemy_art import display_enemy_art
+
+from escape import (
+    calculate_escape_chance,
+    attempt_escape
+)
 
 from elements import (
     ELEMENT_POWER,
@@ -47,7 +54,7 @@ ELEMENT_COLORS = {
     "Ice": CYAN,
     "Lightning": YELLOW,
     "Wind": GREEN,
-    "Earth": YELLOW,
+    "Earth": "\033[33m",
     "Light": WHITE,
     "Dark": PURPLE,
     "Almighty": WHITE
@@ -59,7 +66,6 @@ ELEMENT_COLORS = {
 #######################################################
 
 def health_bar(character):
-    """Display a character's current health."""
 
     bar_length = 20
 
@@ -67,15 +73,19 @@ def health_bar(character):
 
     health_ratio = current_health / character.max_health
 
-    filled = int(bar_length * health_ratio)
-    filled = min(bar_length, filled)
+    filled = min(
+        bar_length,
+        int(bar_length * health_ratio)
+    )
 
     empty = bar_length - filled
 
     if health_ratio > 0.5:
         color = GREEN
+
     elif health_ratio > 0.25:
         color = YELLOW
+
     else:
         color = RED
 
@@ -89,34 +99,46 @@ def health_bar(character):
 
 
 def display_battle(player: Player, enemy: Enemy):
-    """Display battle statistics and active ailments."""
 
     print()
-    print("=" * 50)
-    print(f"{RED}       ELEMENTAL BATTLE{RESET}")
-    print("=" * 50)
+    print("=" * 55)
+    print(f"{RED}         ELEMENTAL BATTLE{RESET}")
+    print("=" * 55)
 
     health_bar(enemy)
 
     if enemy.status_effects:
+
         print("Enemy ailments:")
 
         for status, turns in enemy.status_effects.items():
+
             print(f"  {status}: {turns} turn(s)")
 
     print()
 
     health_bar(player)
 
-    print(f"{YELLOW}Gold: {player.money}{RESET}")
+    if player.money < 0:
+
+        print(
+            f"{RED}Debt: "
+            f"{abs(player.money)} gold{RESET}"
+        )
+
+    else:
+
+        print(f"{YELLOW}Gold: {player.money}{RESET}")
 
     if player.status_effects:
+
         print("Your ailments:")
 
         for status, turns in player.status_effects.items():
+
             print(f"  {status}: {turns} turn(s)")
 
-    print("=" * 50)
+    print("=" * 55)
 
 
 #######################################################
@@ -127,24 +149,17 @@ def check_if_win_or_dead(
     player: Player,
     enemy: Enemy
 ) -> tuple[bool, str]:
-    """Determine whether either character is defeated."""
 
-    fights_over = False
-    winner = ""
+    if player.health <= 0:
+        return True, "enemy"
 
-    if enemy.health <= 0:
-        fights_over = True
-        winner = "player"
+    elif enemy.health <= 0:
+        return True, "player"
 
-    elif player.health <= 0:
-        fights_over = True
-        winner = "enemy"
-
-    return fights_over, winner
+    return False, ""
 
 
 def fight_or_run(player: Player, enemy: Enemy) -> str:
-    """Ask the player whether to fight or run."""
 
     fight_message = FIGHT_RUN_MESSAGE
 
@@ -161,6 +176,7 @@ def fight_or_run(player: Player, enemy: Enemy) -> str:
     fight_run_choice = input(fight_message)
 
     while fight_run_choice not in VALID_FIGHT_RUN_CHOICES:
+
         fight_run_choice = input(
             FIGHT_RUN_REPEAT_MESSAGE
         )
@@ -172,7 +188,6 @@ def determine_rps_winner(
     player_rps_choice: int,
     enemy_rps_choice: int
 ) -> int:
-    """Determine the winner of a physical attack round."""
 
     player_choice_text = RPS_MAP[player_rps_choice]
     enemy_choice_text = RPS_MAP[enemy_rps_choice]
@@ -209,43 +224,45 @@ def handle_outcome(
     player: Player,
     enemy: Enemy
 ):
-    """Apply the original RPS damage."""
 
     if rps_outcome == 1:
 
-        dmg_amount = random.randint(
+        damage = random.randint(
             player.min_damage,
             player.max_damage
         )
 
-        enemy.take_damage(dmg_amount)
+        enemy.take_damage(damage)
         wake_from_sleep(enemy)
 
-        print(f"You deal {dmg_amount} damage!")
+        print(f"You deal {damage} damage!")
 
     elif rps_outcome == 2:
 
-        dmg_amount = random.randint(
+        damage = random.randint(
             enemy.min_damage,
             enemy.max_damage
         )
 
-        player.take_damage(dmg_amount)
+        player.take_damage(damage)
         wake_from_sleep(player)
 
-        print(f"You take {dmg_amount} damage!")
+        print(f"You take {damage} damage!")
 
-    elif rps_outcome == 3:
+    else:
+
         print("No damage was dealt.")
 
 
 def rps(player: Player, enemy: Enemy) -> int:
-    """Run one Rock-Paper-Scissors round."""
 
     player_rps_choice = input(RPS_MESSAGE)
 
     while player_rps_choice not in VALID_RPS_CHOICES:
-        player_rps_choice = input(RPS_REPEAT_MESSAGE)
+
+        player_rps_choice = input(
+            RPS_REPEAT_MESSAGE
+        )
 
     player_rps_choice = int(player_rps_choice)
 
@@ -258,23 +275,21 @@ def rps(player: Player, enemy: Enemy) -> int:
 
 
 #######################################################
-# ELEMENTAL COMBAT
+# NULLIFICATION PENALTIES
 #######################################################
 
 def null_penalty(attacker):
-    """Potentially remove gold or an item after nullification."""
 
-    # Only players have money and consumable inventories.
     if not isinstance(attacker, Player):
         return
 
-    # 25 percent chance of receiving a penalty.
     if random.randint(1, 100) > 25:
         return
 
     owned_items = []
 
     for item, quantity in attacker.items.items():
+
         if quantity > 0:
             owned_items.append(item)
 
@@ -317,6 +332,10 @@ def null_penalty(attacker):
         )
 
 
+#######################################################
+# ELEMENTAL COMBAT
+#######################################################
+
 def elemental_attack(
     attacker,
     defender,
@@ -325,7 +344,6 @@ def elemental_attack(
     confused=False,
     base_damage=None
 ):
-    """Perform an elemental attack."""
 
     color = ELEMENT_COLORS.get(element, WHITE)
 
@@ -338,8 +356,6 @@ def elemental_attack(
 
         base_damage = ELEMENT_POWER[element]
 
-        # Enemy attacks use their own damage range
-        # so early-game enemies are not too powerful.
         if isinstance(attacker, Enemy):
 
             base_damage = random.randint(
@@ -352,7 +368,6 @@ def elemental_attack(
         int(base_damage * damage_multiplier)
     )
 
-    # Confusion redirects the attack toward the attacker.
     if confused:
 
         defender = attacker
@@ -362,14 +377,12 @@ def elemental_attack(
             f"themselves in confusion!{RESET}"
         )
 
-    # Calculate damage using the defender's affinities.
     damage, affinity = calculate_elemental_damage(
         base_damage,
         element,
         defender.affinities
     )
 
-    # Weakness.
     if affinity == "weak":
 
         print(
@@ -377,7 +390,6 @@ def elemental_attack(
             f"200% damage!{RESET}"
         )
 
-    # Resistance.
     elif affinity == "resist":
 
         print(
@@ -385,7 +397,6 @@ def elemental_attack(
             f"50% damage!{RESET}"
         )
 
-    # Nullification.
     elif affinity == "null":
 
         print(
@@ -394,9 +405,9 @@ def elemental_attack(
         )
 
         null_penalty(attacker)
+
         return
 
-    # Reflection.
     elif affinity == "reflect":
 
         print(
@@ -411,16 +422,17 @@ def elemental_attack(
         )
 
         if damage > 0:
+
             wake_from_sleep(attacker)
 
         status = roll_status_effect(element)
 
         if attacker.health > 0 and damage > 0:
+
             apply_status(attacker, status)
 
         return
 
-    # Almighty bypasses all elemental affinities.
     if element == "Almighty":
 
         print(
@@ -436,12 +448,13 @@ def elemental_attack(
     )
 
     if damage > 0:
+
         wake_from_sleep(defender)
 
-    # Roll for the element's status ailment.
     status = roll_status_effect(element)
 
     if defender.health > 0 and damage > 0:
+
         apply_status(defender, status)
 
 
@@ -455,7 +468,6 @@ def physical_attack(
     damage_multiplier,
     confused
 ):
-    """Perform an RPS-based physical attack."""
 
     if confused:
 
@@ -520,7 +532,6 @@ def use_item(
     damage_multiplier=1.0,
     confused=False
 ):
-    """Allow the player to use a consumable item."""
 
     available_items = []
 
@@ -532,6 +543,7 @@ def use_item(
     if not available_items:
 
         print("You do not have any usable items.")
+
         return False
 
     print("\nITEM INVENTORY")
@@ -556,14 +568,15 @@ def use_item(
     ]
 
     while choice not in valid_choices:
+
         choice = input("Enter a valid item number: ")
 
     if choice == "0":
+
         return False
 
     item = available_items[int(choice) - 1]
 
-    # Check whether the selected item is supported.
     supported_items = [
         "Health Potion",
         "Antidote",
@@ -577,9 +590,11 @@ def use_item(
     if item not in supported_items:
 
         print("This item cannot be used during combat.")
+
         return False
 
     if not player.remove_item(item):
+
         return False
 
     print(f"You used {item}!")
@@ -645,13 +660,16 @@ def use_item(
 #######################################################
 
 def player_turn(player: Player, enemy: Enemy):
-    """Process the player's action."""
+
+    # Save active ailments before their durations decrease.
+    active_statuses = player.status_effects.copy()
 
     can_attack, confused, multiplier = (
         process_status_effects(player)
     )
 
     if player.health <= 0:
+
         return "continue"
 
     if not can_attack:
@@ -660,7 +678,19 @@ def player_turn(player: Player, enemy: Enemy):
             f"{RED}You cannot act this turn!{RESET}"
         )
 
+        print(
+            f"{RED}You are also unable to escape!{RESET}"
+        )
+
         return "continue"
+
+    # Calculate escape chance using ailments that
+    # were active at the beginning of this turn.
+    escape_chance = calculate_escape_chance(
+        player,
+        enemy,
+        active_statuses
+    )
 
     while True:
 
@@ -668,7 +698,6 @@ def player_turn(player: Player, enemy: Enemy):
 
         print("[1] Physical Attack (RPS)")
 
-        # Display learned elemental skills.
         for index, skill in enumerate(
             player.skills,
             start=2
@@ -689,7 +718,24 @@ def player_turn(player: Player, enemy: Enemy):
         flee_choice = len(player.skills) + 3
 
         print(f"[{item_choice}] Use Item")
-        print(f"[{flee_choice}] Flee")
+
+        # Color the escape option according to its chance.
+        if escape_chance >= 70:
+
+            escape_color = GREEN
+
+        elif escape_chance >= 40:
+
+            escape_color = YELLOW
+
+        else:
+
+            escape_color = RED
+
+        print(
+            f"{escape_color}[{flee_choice}] Flee "
+            f"({escape_chance}% success chance){RESET}"
+        )
 
         choice = input("\nYour choice: ")
 
@@ -700,9 +746,7 @@ def player_turn(player: Player, enemy: Enemy):
 
         while choice not in valid_choices:
 
-            choice = input(
-                "Enter a valid action: "
-            )
+            choice = input("Enter a valid action: ")
 
         choice = int(choice)
 
@@ -718,7 +762,7 @@ def player_turn(player: Player, enemy: Enemy):
 
             return "continue"
 
-        # Use an item.
+        # Consumable item.
         elif choice == item_choice:
 
             if use_item(
@@ -727,15 +771,34 @@ def player_turn(player: Player, enemy: Enemy):
                 multiplier,
                 confused
             ):
+
                 return "continue"
 
-        # Flee the battle.
+        # Attempt to escape.
         elif choice == flee_choice:
 
-            flee()
-            return "fled"
+            escaped = attempt_escape(
+                player,
+                enemy,
+                active_statuses
+            )
 
-        # Use an elemental skill.
+            if escaped:
+
+                flee()
+
+                return "fled"
+
+            # Failed escape consumes the player's turn.
+            # The enemy will attack next.
+            print(
+                f"{RED}You lost your turn "
+                f"trying to escape!{RESET}"
+            )
+
+            return "continue"
+
+        # Elemental attack.
         else:
 
             element = player.skills[choice - 2]
@@ -756,13 +819,13 @@ def player_turn(player: Player, enemy: Enemy):
 #######################################################
 
 def enemy_turn(player: Player, enemy: Enemy):
-    """Process an enemy's attack."""
 
     can_attack, confused, multiplier = (
         process_status_effects(enemy)
     )
 
     if enemy.health <= 0:
+
         return
 
     if not can_attack:
@@ -774,7 +837,6 @@ def enemy_turn(player: Player, enemy: Enemy):
 
         return
 
-    # Enemies have a 60 percent chance to use a skill.
     if (
         enemy.skills
         and random.randint(1, 100) <= 60
@@ -829,7 +891,6 @@ def enemy_turn(player: Player, enemy: Enemy):
 #######################################################
 
 def flee():
-    """Return the player to town."""
 
     print(
         f"{YELLOW}You fled the battle "
@@ -838,12 +899,22 @@ def flee():
 
 
 def defeat():
-    """End the game after player defeat."""
 
     print()
     print(f"{RED}========================{RESET}")
     print(f"{RED}       GAME OVER        {RESET}")
     print(f"{RED}========================{RESET}")
+
+    print(r"""
+          ___________
+         /           \
+        |  X       X  |
+        |      ^      |
+        |    _____    |
+         \___________/
+            | | |
+            |_ _|
+    """)
 
     print("Your health has reached zero.")
 
@@ -853,7 +924,6 @@ def defeat():
 
 
 def victory(player: Player, enemy: Enemy):
-    """Reward the player for defeating an enemy."""
 
     print()
 
@@ -861,18 +931,62 @@ def victory(player: Player, enemy: Enemy):
     print(f"{GREEN}        VICTORY!        {RESET}")
     print(f"{GREEN}========================{RESET}")
 
+    print(f"{YELLOW}")
+
+    print(r"""
+          ___________
+         |           |
+      ___|           |___
+     /   |           |   \
+     \   |           |   /
+      \__|___________|__/
+           \       /
+            \_____/
+               |
+               |
+           ____|____
+          |_________|
+    """)
+
+    print(RESET)
+
     print(f"You defeated {enemy.name}!")
 
-    # Increased rewards for stronger elemental enemies.
     gold = random.randint(8, 15)
 
     print(
         f"{YELLOW}You earned {gold} gold!{RESET}"
     )
 
+    previous_debt = max(0, -player.money)
+
     player.money += gold
 
-    # Double or nothing will be connected here later.
+    if previous_debt > 0:
+
+        remaining_debt = max(0, -player.money)
+
+        debt_paid = previous_debt - remaining_debt
+
+        print(
+            f"{GREEN}You paid off "
+            f"{debt_paid} gold of debt!{RESET}"
+        )
+
+        if remaining_debt == 0:
+
+            print(
+                f"{GREEN}You are now debt-free!{RESET}"
+            )
+
+        else:
+
+            print(
+                f"{RED}Remaining debt: "
+                f"{remaining_debt} gold{RESET}"
+            )
+
+    double_or_nothing(player, gold)
 
 
 #######################################################
@@ -880,26 +994,27 @@ def victory(player: Player, enemy: Enemy):
 #######################################################
 
 def battle(player: Player):
-    """Run one complete elemental battle encounter."""
 
     enemy = create_enemy()
 
     print()
-    print("=" * 50)
+    print("=" * 55)
 
     print(
         f"{RED}A wild {enemy.name} "
         f"has appeared!{RESET}"
     )
 
-    print("=" * 50)
+    display_enemy_art(enemy.name)
+
+    print("=" * 55)
 
     fight_run_choice = fight_or_run(
         player,
         enemy
     )
 
-    # Initial flee option.
+    # Escaping before combat begins is guaranteed.
     if fight_run_choice == "2":
 
         flee()
@@ -908,32 +1023,30 @@ def battle(player: Player):
 
         return
 
-    # Continue fighting until a character is defeated.
     while player.health > 0 and enemy.health > 0:
 
         display_battle(player, enemy)
 
-        # Player's turn.
         action = player_turn(player, enemy)
 
         if action == "fled":
 
             input("Press Enter to continue...")
+
             return
 
-        # Check for defeat or victory before enemy attacks.
         if player.health <= 0 or enemy.health <= 0:
+
             break
 
-        # Enemy's turn.
         enemy_turn(player, enemy)
 
         if player.health <= 0 or enemy.health <= 0:
+
             break
 
         input("\nPress Enter for the next turn...")
 
-    # Display the final battle statistics.
     display_battle(player, enemy)
 
     if player.health <= 0:
