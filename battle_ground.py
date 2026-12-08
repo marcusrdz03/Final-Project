@@ -4,7 +4,16 @@ import random
 from game_utils import Player, Enemy
 from enemies import create_enemy
 from gamble import double_or_nothing
-from enemy_art import display_enemy_art
+
+from enemy_art import (
+    display_encounter,
+    get_enemy_difficulty
+)
+
+from progression import (
+    award_xp,
+    display_xp_bar
+)
 
 from escape import (
     calculate_escape_chance,
@@ -20,8 +29,19 @@ from elements import (
 from ailments import (
     apply_status,
     process_status_effects,
-    wake_from_sleep,
-    cure_all_statuses
+    wake_from_sleep
+)
+
+from healing import (
+    HEALING_SPELLS,
+    HEALING_ITEMS,
+    ELEMENT_MP_COSTS,
+    cast_healing_spell,
+    use_healing_item,
+    process_regeneration,
+    spend_mana,
+    restore_mana,
+    display_mana_bar
 )
 
 from text import (
@@ -48,6 +68,10 @@ BLUE = "\033[94m"
 PURPLE = "\033[95m"
 CYAN = "\033[96m"
 WHITE = "\033[97m"
+GRAY = "\033[90m"
+ORANGE = "\033[38;5;208m"
+
+RPS_MANA_REWARD = 3
 
 ELEMENT_COLORS = {
     "Fire": RED,
@@ -62,20 +86,20 @@ ELEMENT_COLORS = {
 
 
 #######################################################
-# HEALTH BARS AND BATTLE DISPLAY
+# HEALTH BARS
 #######################################################
 
 def health_bar(character):
 
-    bar_length = 20
+    bar_length = 25
 
     current_health = max(0, character.health)
 
     health_ratio = current_health / character.max_health
 
-    filled = min(
-        bar_length,
-        int(bar_length * health_ratio)
+    filled = max(
+        0,
+        min(bar_length, int(health_ratio * bar_length))
     )
 
     empty = bar_length - filled
@@ -92,32 +116,69 @@ def health_bar(character):
     bar = "#" * filled + "-" * empty
 
     print(
-        f"{character.name}: "
-        f"{color}[{bar}]{RESET} "
-        f"{current_health}/{character.max_health} HP"
+        f"{character.name} - Lv. {character.level}"
+    )
+
+    print(
+        f"HP: {color}[{bar}]{RESET} "
+        f"{current_health}/{character.max_health}"
     )
 
 
+#######################################################
+# BATTLE DISPLAY
+#######################################################
+
 def display_battle(player: Player, enemy: Enemy):
 
+    difficulty, difficulty_color = (
+        get_enemy_difficulty(player, enemy)
+    )
+
     print()
-    print("=" * 55)
-    print(f"{RED}         ELEMENTAL BATTLE{RESET}")
-    print("=" * 55)
+    print(difficulty_color + "=" * 55 + RESET)
+
+    if enemy.is_boss:
+
+        print(
+            f"{PURPLE}{'BOSS BATTLE'.center(55)}{RESET}"
+        )
+
+    else:
+
+        print(
+            difficulty_color
+            + "ELEMENTAL BATTLE".center(55)
+            + RESET
+        )
+
+    print(difficulty_color + "=" * 55 + RESET)
+
+    print(
+        f"{difficulty_color}"
+        f"Enemy Difficulty: {difficulty}{RESET}"
+    )
+
+    print()
 
     health_bar(enemy)
 
     if enemy.status_effects:
 
-        print("Enemy ailments:")
+        print(f"{RED}Enemy ailments:{RESET}")
 
         for status, turns in enemy.status_effects.items():
 
-            print(f"  {status}: {turns} turn(s)")
+            print(f"  - {status}: {turns} turn(s)")
 
     print()
+    print("-" * 55)
 
     health_bar(player)
+
+    display_mana_bar(player)
+
+    display_xp_bar(player)
 
     if player.money < 0:
 
@@ -128,17 +189,28 @@ def display_battle(player: Player, enemy: Enemy):
 
     else:
 
-        print(f"{YELLOW}Gold: {player.money}{RESET}")
+        print(
+            f"{YELLOW}Gold: {player.money}{RESET}"
+        )
 
     if player.status_effects:
 
-        print("Your ailments:")
+        print(f"{RED}Your ailments:{RESET}")
 
         for status, turns in player.status_effects.items():
 
-            print(f"  {status}: {turns} turn(s)")
+            print(f"  - {status}: {turns} turn(s)")
 
-    print("=" * 55)
+    if player.regeneration_turns > 0:
+
+        print(
+            f"{GREEN}Regeneration: "
+            f"{player.regeneration_amount} HP per turn "
+            f"({player.regeneration_turns} turns left)"
+            f"{RESET}"
+        )
+
+    print(difficulty_color + "=" * 55 + RESET)
 
 
 #######################################################
@@ -151,9 +223,11 @@ def check_if_win_or_dead(
 ) -> tuple[bool, str]:
 
     if player.health <= 0:
+
         return True, "enemy"
 
     elif enemy.health <= 0:
+
         return True, "player"
 
     return False, ""
@@ -200,6 +274,7 @@ def determine_rps_winner(
     if player_rps_choice == enemy_rps_choice:
 
         print(f"You both chose {player_choice_text}")
+
         return 3
 
     elif (
@@ -211,11 +286,13 @@ def determine_rps_winner(
     ):
 
         print(f"{GREEN}You win the round!{RESET}")
+
         return 1
 
     else:
 
         print(f"{RED}You lose the round!{RESET}")
+
         return 2
 
 
@@ -233,6 +310,7 @@ def handle_outcome(
         )
 
         enemy.take_damage(damage)
+
         wake_from_sleep(enemy)
 
         print(f"You deal {damage} damage!")
@@ -245,6 +323,7 @@ def handle_outcome(
         )
 
         player.take_damage(damage)
+
         wake_from_sleep(player)
 
         print(f"You take {damage} damage!")
@@ -281,9 +360,11 @@ def rps(player: Player, enemy: Enemy) -> int:
 def null_penalty(attacker):
 
     if not isinstance(attacker, Player):
+
         return
 
     if random.randint(1, 100) > 25:
+
         return
 
     owned_items = []
@@ -291,17 +372,21 @@ def null_penalty(attacker):
     for item, quantity in attacker.items.items():
 
         if quantity > 0:
+
             owned_items.append(item)
 
     penalties = []
 
     if owned_items:
+
         penalties.append("item")
 
     if attacker.money > 0:
+
         penalties.append("gold")
 
     if not penalties:
+
         return
 
     penalty = random.choice(penalties)
@@ -354,14 +439,23 @@ def elemental_attack(
 
     if base_damage is None:
 
-        base_damage = ELEMENT_POWER[element]
+        if isinstance(attacker, Player):
 
-        if isinstance(attacker, Enemy):
+            base_damage = (
+                ELEMENT_POWER[element]
+                + attacker.elemental_bonus
+            )
+
+        elif isinstance(attacker, Enemy):
 
             base_damage = random.randint(
                 attacker.min_damage,
                 attacker.max_damage
             )
+
+        else:
+
+            base_damage = ELEMENT_POWER[element]
 
     base_damage = max(
         1,
@@ -482,6 +576,7 @@ def physical_attack(
         )
 
         player.take_damage(damage)
+
         wake_from_sleep(player)
 
         print(
@@ -506,12 +601,26 @@ def physical_attack(
         )
 
         enemy.take_damage(damage)
+
         wake_from_sleep(enemy)
 
         print(
             f"{GREEN}You deal {damage} "
             f"physical damage!{RESET}"
         )
+
+        # Reward successful physical attacks with mana.
+        if player.mana < player.max_mana:
+
+            print(
+                f"{BLUE}Your successful attack "
+                f"restores magical energy!{RESET}"
+            )
+
+            restore_mana(
+                player,
+                RPS_MANA_REWARD
+            )
 
     elif outcome == 2:
 
@@ -523,8 +632,92 @@ def physical_attack(
 
 
 #######################################################
+# HEALING SPELL MENU
+#######################################################
+
+def healing_spell_menu(player):
+
+    spells = player.healing_spells
+
+    if not spells:
+
+        print("You have not learned any healing spells.")
+
+        return False
+
+    while True:
+
+        print()
+        print(f"{GREEN}HEALING AND SUPPORT MAGIC{RESET}")
+        print("-" * 55)
+
+        print(
+            f"{BLUE}Available MP: "
+            f"{player.mana}/{player.max_mana}{RESET}"
+        )
+
+        for index, spell in enumerate(
+            spells,
+            start=1
+        ):
+
+            data = HEALING_SPELLS[spell]
+
+            cost = data["mp_cost"]
+
+            if player.mana >= cost:
+
+                color = GREEN
+
+            else:
+
+                color = GRAY
+
+            print(
+                f"{color}[{index}] {spell} "
+                f"| {cost} MP{RESET}"
+            )
+
+            print(
+                f"    {data['description']}"
+            )
+
+        print("[0] Cancel")
+
+        valid_choices = [
+            str(number)
+            for number in range(len(spells) + 1)
+        ]
+
+        choice = input("\nChoose a healing spell: ")
+
+        while choice not in valid_choices:
+
+            choice = input("Invalid spell. Try again: ")
+
+        if choice == "0":
+
+            return False
+
+        spell = spells[int(choice) - 1]
+
+        if cast_healing_spell(player, spell):
+
+            return True
+
+
+#######################################################
 # COMBAT ITEMS
 #######################################################
+
+OFFENSIVE_ITEMS = {
+    "Fire Bomb": "Fire",
+    "Ice Bomb": "Ice",
+    "Thunder Bomb": "Lightning",
+    "Sleep Powder": "Sleep",
+    "Confusion Powder": "Confusion"
+}
+
 
 def use_item(
     player,
@@ -538,7 +731,13 @@ def use_item(
     for item, quantity in player.items.items():
 
         if quantity > 0:
-            available_items.append(item)
+
+            if (
+                item in HEALING_ITEMS
+                or item in OFFENSIVE_ITEMS
+            ):
+
+                available_items.append(item)
 
     if not available_items:
 
@@ -546,7 +745,9 @@ def use_item(
 
         return False
 
-    print("\nITEM INVENTORY")
+    print()
+    print(f"{GREEN}ITEM INVENTORY{RESET}")
+    print("-" * 55)
 
     for index, item in enumerate(
         available_items,
@@ -557,6 +758,25 @@ def use_item(
             f"[{index}] {item} "
             f"x{player.items[item]}"
         )
+
+        if item in HEALING_ITEMS:
+
+            print(
+                f"    "
+                f"{HEALING_ITEMS[item]['description']}"
+            )
+
+        elif item.endswith("Bomb"):
+
+            print(
+                "    Deals 12 base elemental damage"
+            )
+
+        elif item.endswith("Powder"):
+
+            print(
+                f"    Inflicts {OFFENSIVE_ITEMS[item]}"
+            )
 
     print("[0] Cancel")
 
@@ -577,21 +797,20 @@ def use_item(
 
     item = available_items[int(choice) - 1]
 
-    supported_items = [
-        "Health Potion",
-        "Antidote",
-        "Fire Bomb",
-        "Ice Bomb",
-        "Thunder Bomb",
-        "Sleep Powder",
-        "Confusion Powder"
-    ]
+    ###################################################
+    # RECOVERY ITEMS
+    ###################################################
 
-    if item not in supported_items:
+    if item in HEALING_ITEMS:
 
-        print("This item cannot be used during combat.")
+        return use_healing_item(
+            player,
+            item
+        )
 
-        return False
+    ###################################################
+    # OFFENSIVE ITEMS
+    ###################################################
 
     if not player.remove_item(item):
 
@@ -599,58 +818,27 @@ def use_item(
 
     print(f"You used {item}!")
 
-    if item == "Health Potion":
+    if item.endswith("Bomb"):
 
-        old_health = player.health
+        element = OFFENSIVE_ITEMS[item]
 
-        player.heal(10)
-
-        recovered = player.health - old_health
-
-        print(
-            f"{GREEN}You recovered "
-            f"{recovered} HP!{RESET}"
-        )
-
-    elif item == "Antidote":
-
-        cure_all_statuses(player)
-
-    elif item == "Fire Bomb":
-
+        # Bombs do not consume mana.
         elemental_attack(
-            player, enemy, "Fire",
-            damage_multiplier, confused,
+            player,
+            enemy,
+            element,
+            damage_multiplier,
+            confused,
             base_damage=12
         )
 
-    elif item == "Ice Bomb":
+    elif item.endswith("Powder"):
 
-        elemental_attack(
-            player, enemy, "Ice",
-            damage_multiplier, confused,
-            base_damage=12
-        )
-
-    elif item == "Thunder Bomb":
-
-        elemental_attack(
-            player, enemy, "Lightning",
-            damage_multiplier, confused,
-            base_damage=12
-        )
-
-    elif item == "Sleep Powder":
+        status = OFFENSIVE_ITEMS[item]
 
         target = player if confused else enemy
 
-        apply_status(target, "Sleep")
-
-    elif item == "Confusion Powder":
-
-        target = player if confused else enemy
-
-        apply_status(target, "Confusion")
+        apply_status(target, status)
 
     return True
 
@@ -661,7 +849,11 @@ def use_item(
 
 def player_turn(player: Player, enemy: Enemy):
 
-    # Save active ailments before their durations decrease.
+    # Regeneration restores health at the start
+    # of the player's turn.
+    process_regeneration(player)
+
+    # Preserve ailments before their durations decrease.
     active_statuses = player.status_effects.copy()
 
     can_attack, confused, multiplier = (
@@ -679,13 +871,11 @@ def player_turn(player: Player, enemy: Enemy):
         )
 
         print(
-            f"{RED}You are also unable to escape!{RESET}"
+            f"{RED}You are unable to escape!{RESET}"
         )
 
         return "continue"
 
-    # Calculate escape chance using ailments that
-    # were active at the beginning of this turn.
     escape_chance = calculate_escape_chance(
         player,
         enemy,
@@ -694,32 +884,91 @@ def player_turn(player: Player, enemy: Enemy):
 
     while True:
 
-        print("\nCHOOSE YOUR ACTION")
+        print()
+        print(f"{CYAN}CHOOSE YOUR ACTION{RESET}")
+        print("-" * 55)
 
-        print("[1] Physical Attack (RPS)")
+        print(
+            f"{GREEN}HP: {player.health}/"
+            f"{player.max_health}{RESET}"
+        )
+
+        print(
+            f"{BLUE}MP: {player.mana}/"
+            f"{player.max_mana}{RESET}"
+        )
+
+        print()
+
+        print(
+            f"[1] Physical Attack (RPS) "
+            f"| Damage: {player.min_damage}"
+            f"-{player.max_damage}"
+        )
+
+        print(
+            f"    {BLUE}Free | Winning restores "
+            f"{RPS_MANA_REWARD} MP{RESET}"
+        )
+
+        ################################################
+        # ELEMENTAL SKILL OPTIONS
+        ################################################
 
         for index, skill in enumerate(
             player.skills,
             start=2
         ):
 
-            color = ELEMENT_COLORS.get(
-                skill,
-                WHITE
+            power = (
+                ELEMENT_POWER[skill]
+                + player.elemental_bonus
             )
+
+            mp_cost = ELEMENT_MP_COSTS[skill]
+
+            if player.mana >= mp_cost:
+
+                color = ELEMENT_COLORS.get(
+                    skill,
+                    WHITE
+                )
+
+                unavailable = ""
+
+            else:
+
+                color = GRAY
+
+                unavailable = " [INSUFFICIENT MP]"
 
             print(
                 f"{color}[{index}] {skill} "
-                f"(Power: {ELEMENT_POWER[skill]})"
-                f"{RESET}"
+                f"| Power: {power} "
+                f"| {mp_cost} MP"
+                f"{unavailable}{RESET}"
             )
 
-        item_choice = len(player.skills) + 2
-        flee_choice = len(player.skills) + 3
+        ################################################
+        # ADDITIONAL MENU OPTIONS
+        ################################################
 
-        print(f"[{item_choice}] Use Item")
+        healing_choice = len(player.skills) + 2
 
-        # Color the escape option according to its chance.
+        item_choice = len(player.skills) + 3
+
+        flee_choice = len(player.skills) + 4
+
+        print(
+            f"{GREEN}[{healing_choice}] "
+            f"Healing and Support Spells{RESET}"
+        )
+
+        print(
+            f"{YELLOW}[{item_choice}] "
+            f"Use Item{RESET}"
+        )
+
         if escape_chance >= 70:
 
             escape_color = GREEN
@@ -750,7 +999,10 @@ def player_turn(player: Player, enemy: Enemy):
 
         choice = int(choice)
 
-        # Physical attack.
+        ################################################
+        # PHYSICAL ATTACK
+        ################################################
+
         if choice == 1:
 
             physical_attack(
@@ -762,7 +1014,20 @@ def player_turn(player: Player, enemy: Enemy):
 
             return "continue"
 
-        # Consumable item.
+        ################################################
+        # HEALING SPELL
+        ################################################
+
+        elif choice == healing_choice:
+
+            if healing_spell_menu(player):
+
+                return "continue"
+
+        ################################################
+        # USE ITEM
+        ################################################
+
         elif choice == item_choice:
 
             if use_item(
@@ -774,7 +1039,10 @@ def player_turn(player: Player, enemy: Enemy):
 
                 return "continue"
 
-        # Attempt to escape.
+        ################################################
+        # FLEE
+        ################################################
+
         elif choice == flee_choice:
 
             escaped = attempt_escape(
@@ -785,12 +1053,14 @@ def player_turn(player: Player, enemy: Enemy):
 
             if escaped:
 
+                player.record_escape()
+
+                player.clear_regeneration()
+
                 flee()
 
                 return "fled"
 
-            # Failed escape consumes the player's turn.
-            # The enemy will attack next.
             print(
                 f"{RED}You lost your turn "
                 f"trying to escape!{RESET}"
@@ -798,10 +1068,20 @@ def player_turn(player: Player, enemy: Enemy):
 
             return "continue"
 
-        # Elemental attack.
+        ################################################
+        # ELEMENTAL ATTACK
+        ################################################
+
         else:
 
             element = player.skills[choice - 2]
+
+            mp_cost = ELEMENT_MP_COSTS[element]
+
+            # Insufficient mana does not consume a turn.
+            if not spend_mana(player, mp_cost):
+
+                continue
 
             elemental_attack(
                 player,
@@ -837,9 +1117,11 @@ def enemy_turn(player: Player, enemy: Enemy):
 
         return
 
+    skill_chance = 80 if enemy.is_boss else 60
+
     if (
         enemy.skills
-        and random.randint(1, 100) <= 60
+        and random.randint(1, 100) <= skill_chance
     ):
 
         element = random.choice(enemy.skills)
@@ -867,6 +1149,7 @@ def enemy_turn(player: Player, enemy: Enemy):
         if confused:
 
             enemy.take_damage(damage)
+
             wake_from_sleep(enemy)
 
             print(
@@ -877,6 +1160,7 @@ def enemy_turn(player: Player, enemy: Enemy):
         else:
 
             player.take_damage(damage)
+
             wake_from_sleep(player)
 
             print(
@@ -887,7 +1171,7 @@ def enemy_turn(player: Player, enemy: Enemy):
 
 
 #######################################################
-# BATTLE RESULTS
+# ESCAPE
 #######################################################
 
 def flee():
@@ -898,12 +1182,16 @@ def flee():
     )
 
 
+#######################################################
+# DEFEAT
+#######################################################
+
 def defeat():
 
     print()
-    print(f"{RED}========================{RESET}")
-    print(f"{RED}       GAME OVER        {RESET}")
-    print(f"{RED}========================{RESET}")
+    print(f"{RED}{'=' * 55}{RESET}")
+    print(f"{RED}{'GAME OVER'.center(55)}{RESET}")
+    print(f"{RED}{'=' * 55}{RESET}")
 
     print(r"""
           ___________
@@ -923,15 +1211,20 @@ def defeat():
     sys.exit()
 
 
+#######################################################
+# VICTORY
+#######################################################
+
 def victory(player: Player, enemy: Enemy):
 
+    player.clear_regeneration()
+
     print()
+    print(f"{GREEN}{'=' * 55}{RESET}")
+    print(f"{GREEN}{'VICTORY!'.center(55)}{RESET}")
+    print(f"{GREEN}{'=' * 55}{RESET}")
 
-    print(f"{GREEN}========================{RESET}")
-    print(f"{GREEN}        VICTORY!        {RESET}")
-    print(f"{GREEN}========================{RESET}")
-
-    print(f"{YELLOW}")
+    print(YELLOW)
 
     print(r"""
           ___________
@@ -950,9 +1243,29 @@ def victory(player: Player, enemy: Enemy):
 
     print(RESET)
 
-    print(f"You defeated {enemy.name}!")
+    print(
+        f"You defeated {enemy.name} "
+        f"(Level {enemy.level})!"
+    )
+
+    first_boss_defeat = (
+        enemy.name == "Abyssal King"
+        and not player.defeated_abyssal_king
+    )
+
+    player.record_victory(enemy.name)
+
+    ###################################################
+    # GOLD REWARDS
+    ###################################################
 
     gold = random.randint(8, 15)
+
+    gold += (enemy.level - 1) * 2
+
+    if first_boss_defeat:
+
+        gold += 40
 
     print(
         f"{YELLOW}You earned {gold} gold!{RESET}"
@@ -961,6 +1274,10 @@ def victory(player: Player, enemy: Enemy):
     previous_debt = max(0, -player.money)
 
     player.money += gold
+
+    ###################################################
+    # DEBT REPAYMENT
+    ###################################################
 
     if previous_debt > 0:
 
@@ -986,6 +1303,52 @@ def victory(player: Player, enemy: Enemy):
                 f"{remaining_debt} gold{RESET}"
             )
 
+    ###################################################
+    # EXPERIENCE REWARDS
+    ###################################################
+
+    award_xp(player, enemy.xp_reward)
+
+    print(
+        f"\nTotal Victories: {player.battles_won}"
+    )
+
+    ###################################################
+    # FINAL BOSS COMPLETION
+    ###################################################
+
+    if first_boss_defeat:
+
+        print()
+        print(f"{PURPLE}{'=' * 55}{RESET}")
+
+        print(
+            f"{PURPLE}"
+            f"{'THE ABYSSAL KING HAS FALLEN!'.center(55)}"
+            f"{RESET}"
+        )
+
+        print(f"{PURPLE}{'=' * 55}{RESET}")
+
+        print(
+            f"{GREEN}You have defeated "
+            f"the final boss!{RESET}"
+        )
+
+        print(
+            "Return to the store and obtain "
+            "the Crown of the Three Hands."
+        )
+
+        print(
+            f"{YELLOW}Final boss bonus: "
+            f"40 gold!{RESET}"
+        )
+
+    ###################################################
+    # GAMBLING EVENT
+    ###################################################
+
     double_or_nothing(player, gold)
 
 
@@ -995,33 +1358,31 @@ def victory(player: Player, enemy: Enemy):
 
 def battle(player: Player):
 
-    enemy = create_enemy()
+    enemy = create_enemy(player)
 
-    print()
-    print("=" * 55)
-
-    print(
-        f"{RED}A wild {enemy.name} "
-        f"has appeared!{RESET}"
-    )
-
-    display_enemy_art(enemy.name)
-
-    print("=" * 55)
+    display_encounter(player, enemy)
 
     fight_run_choice = fight_or_run(
         player,
         enemy
     )
 
-    # Escaping before combat begins is guaranteed.
+    # Escaping before combat is guaranteed.
     if fight_run_choice == "2":
+
+        player.record_escape()
+
+        player.clear_regeneration()
 
         flee()
 
         input("Press Enter to continue...")
 
         return
+
+    ###################################################
+    # BATTLE LOOP
+    ###################################################
 
     while player.health > 0 and enemy.health > 0:
 
@@ -1046,6 +1407,10 @@ def battle(player: Player):
             break
 
         input("\nPress Enter for the next turn...")
+
+    ###################################################
+    # BATTLE RESULTS
+    ###################################################
 
     display_battle(player, enemy)
 

@@ -1,8 +1,11 @@
 import random
 
 
-BASE_ESCAPE_CHANCE = 70
+#######################################################
+# ESCAPE SETTINGS
+#######################################################
 
+BASE_ESCAPE_CHANCE = 70
 
 STATUS_ESCAPE_CHANCES = {
     "Burn": 60,
@@ -14,18 +17,33 @@ STATUS_ESCAPE_CHANCES = {
     "Anxiety": 90
 }
 
-
 ENEMY_ESCAPE_MODIFIERS = {
-    "Inferno Demon": 0,
+    "Flame Slime": 10,
     "Frost Knight": 0,
-    "Thunder Wraith": -10,
     "Storm Harpy": -15,
+    "Forest Imp": -5,
+    "Inferno Demon": 0,
+    "Thunder Wraith": -10,
+    "Venom Spider": -15,
     "Ancient Golem": 15,
+    "Phantom Samurai": -15,
+    "Crystal Serpent": -10,
     "Celestial Guardian": 0,
+    "Volcanic Titan": 10,
     "Shadow Reaper": -20,
+    "Thunder Dragon": -20,
+    "Fallen Angel": -10,
+    "Frost Leviathan": -10,
+    "Chaos Sorcerer": -20,
+    "Void Behemoth": 5,
+    "Seraph of Judgment": -25,
     "Abyssal King": -30
 }
 
+
+#######################################################
+# TERMINAL COLORS
+#######################################################
 
 RESET = "\033[0m"
 RED = "\033[91m"
@@ -33,13 +51,18 @@ GREEN = "\033[92m"
 YELLOW = "\033[93m"
 
 
-def calculate_escape_chance(player, enemy, active_statuses=None):
-    """
-    Calculate the player's escape probability based on
-    active status ailments and the current enemy.
-    """
+#######################################################
+# ESCAPE CALCULATIONS
+#######################################################
+
+def calculate_escape_chance(
+    player,
+    enemy,
+    active_statuses=None
+):
 
     if active_statuses is None:
+
         active_statuses = player.status_effects
 
     statuses = [
@@ -48,14 +71,14 @@ def calculate_escape_chance(player, enemy, active_statuses=None):
         if status in STATUS_ESCAPE_CHANCES
     ]
 
-    # These ailments completely prevent escape.
+    # Immobilizing ailments always prevent escape.
     for status in ["Freeze", "Stun", "Sleep"]:
 
         if status in statuses:
+
             return 0
 
-    # Use the lowest escape chance if multiple
-    # status ailments are active.
+    # Use the lowest applicable status escape chance.
     if statuses:
 
         chance = min(
@@ -67,24 +90,35 @@ def calculate_escape_chance(player, enemy, active_statuses=None):
 
         chance = BASE_ESCAPE_CHANCE
 
-    # Apply the enemy's escape difficulty.
-    modifier = ENEMY_ESCAPE_MODIFIERS.get(
-        enemy.name,
-        0
+    # Apply the enemy's natural escape difficulty.
+    enemy_modifier = getattr(
+        enemy,
+        "escape_modifier",
+        ENEMY_ESCAPE_MODIFIERS.get(enemy.name, 0)
     )
 
-    chance += modifier
+    chance += enemy_modifier
 
-    # Keep the probability between 0 and 100.
+    # Apply relative level difficulty.
+    level_difference = enemy.level - player.level
+
+    level_modifier = -10 * level_difference
+
+    chance += level_modifier
+
+    # Keep probability between 0% and 100%.
     return max(0, min(100, chance))
 
 
-def attempt_escape(player, enemy, active_statuses=None):
-    """
-    Attempt to escape combat.
+#######################################################
+# ESCAPE ATTEMPT
+#######################################################
 
-    Returns True on success and False on failure.
-    """
+def attempt_escape(
+    player,
+    enemy,
+    active_statuses=None
+):
 
     chance = calculate_escape_chance(
         player,
@@ -108,7 +142,9 @@ def attempt_escape(player, enemy, active_statuses=None):
 
     if roll <= chance:
 
-        print(f"{GREEN}ESCAPE SUCCESSFUL!{RESET}")
+        print(
+            f"{GREEN}ESCAPE SUCCESSFUL!{RESET}"
+        )
 
         return True
 
